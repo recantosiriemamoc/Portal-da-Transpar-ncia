@@ -502,6 +502,21 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
 .q.r { background: #c8332c; }
 .q.av { background: var(--cartao); border: 2px dashed var(--linha-forte); }
 .q.nc { background: var(--salvia-clara); }
+.meses-dist { border: 1.5px solid var(--linha-forte); border-radius: 16px; overflow: hidden; background: var(--cartao); }
+.mes-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--linha); }
+.mes-linha:first-child { border-top: 0; }
+.mes-rot { display: grid; gap: 2px; min-width: 0; } .mes-rot small { color: var(--suave); font-size: .88rem; }
+.mes-linha .valor-campo { width: 9.5rem; }
+.tag { display: inline-block; font-size: .72rem; font-weight: 800; border-radius: 999px; padding: 2px 8px; margin-left: 8px; vertical-align: 1px; }
+.tag.t-ab { background: #fbe3df; color: #8a2417; } .tag.t-fut { background: #e6eaf3; color: #3b4a6b; }
+.soma-dist { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; margin-top: 10px; font-weight: 700; }
+.soma-dist.ok strong { color: #14602c; } .soma-dist.erro strong { color: #8a2417; }
+.q.pp { background: #fde7a0; border: 2px solid #d9a400; color: #4a3500; }
+.q.ad { background: #2f6fb5; }
+.q.val { width: auto; min-width: 4.4rem; height: 34px; padding: 0 8px; font-weight: 800; font-size: .9rem; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; gap: 3px; grid-auto-flow: column; }
+button.q.pp { color: #4a3500; } button.q.pp:hover { background: #fbd96c; } button.q.ad:hover { background: #255a96; }
+.conf { color: #fff; font-weight: 800; margin-left: 2px; } .q.pp .conf { color: #8a4b00; } .legenda-grade .conf { color: #8a4b00; margin: 0; }
+.grade-adim th.mes-col { min-width: 5.2rem; }
 .legenda-grade .q { width: 20px; height: 20px; border-radius: 6px; }
 .ch-btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font: inherit; color: var(--mata); border-radius: 8px; padding: 4px 6px; margin: -4px -6px; }
 .ch-btn svg.i { width: 15px; height: 15px; opacity: .55; }
@@ -652,7 +667,7 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
     var lista = d.lancamentos.map(function (x) {
       return { id: x[0], data: x[1], tipo: x[2], categoria: x[3], campanha: x[4], campanhaNome: camps[x[4]] || '', chacara: x[5], mes: x[6],
         descricao: x[7] || (x[3] === 'Mensalidade' ? '' : (camps[x[4]] ? 'Contribuição para ' + camps[x[4]] : x[3])), valor: Number(x[8]) || 0,
-        comprovante: !!x[9], status: x[10] || 'Ativo', pagoPor: x[11] || '', motivo: x[12] || '', criadoPor: x[13] || '' };
+        comprovante: !!x[9], status: x[10] || 'Ativo', pagoPor: x[11] || '', motivo: x[12] || '', criadoPor: x[13] || '', criadoEm: x[14] || '' };
     });
     if (S.token) DB.fila.forEach(function (f) { filaParaLanc(f).forEach(function (l) { l.campanhaNome = camps[l.campanha] || ''; lista.push(l); }); });
     _cacheLanc = { fonte: d, fila: DB.fila.length, lista: lista };
@@ -661,10 +676,13 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
   function ativos() { return lancamentos().filter(function (l) { return l.status !== 'Cancelado'; }); }
   function filaParaLanc(f) {
     var x = f.dados, st = f.erro ? 'Erro' : 'Pendente';
-    if (f.fn === 'lancarMensalidade') return (x.meses || []).map(function (m, i) {
-      return { id: f.uid + '_' + i, data: x.data, tipo: 'Entrada', categoria: 'Mensalidade', campanha: '', chacara: x.chacara, mes: m, descricao: 'Mensalidade ' + mesCurto(m),
-        valor: Number(x.valorPorMes) || 0, comprovante: !!x.arquivo, status: st, pagoPor: x.pagoPor || '', motivo: f.erro || '', criadoPor: 'este aparelho', pendente: f.uid };
-    });
+    if (f.fn === 'lancarMensalidade') {
+      var dist = x.distribuicao || (x.meses || []).map(function (m) { return { mes: m, valor: x.valorPorMes }; });
+      return dist.filter(function (d) { return Number(d.valor) > 0; }).map(function (d, i) {
+        return { id: f.uid + '_' + i, data: x.data, tipo: 'Entrada', categoria: 'Mensalidade', campanha: '', chacara: x.chacara, mes: d.mes, descricao: 'Mensalidade ' + mesCurto(d.mes),
+          valor: Number(d.valor) || 0, comprovante: !!x.arquivo, status: st, pagoPor: x.pagoPor || '', motivo: f.erro || '', criadoPor: 'este aparelho', criadoEm: hojeLocal(), pendente: f.uid };
+      });
+    }
     if (f.fn === 'lancar') return [{ id: f.uid, data: x.data, tipo: x.tipo, categoria: x.campanha ? 'Campanha' : x.categoria, campanha: x.campanha || '', chacara: x.chacara || '', mes: '',
       descricao: x.descricao, valor: Number(x.valor) || 0, comprovante: !!x.arquivo, status: st, pagoPor: x.pagoPor || '', motivo: f.erro || '', criadoPor: 'este aparelho', pendente: f.uid }];
     return [];
@@ -673,25 +691,42 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
   // ---------- Datas e meses ----------
   function hojeLocal() { return isoLocal(new Date()); }
   function mesAtualL() { return hojeLocal().slice(0, 7); }
-  function ultimoDevido() { var d = D(), venc = d ? d.config.diaVencimento : 10; return Number(hojeLocal().slice(8, 10)) > venc ? mesAtualL() : somaMes(mesAtualL(), -1); }
+  // O atraso só conta quando o mês termina: o último mês cobrável é sempre o anterior ao atual.
+  function ultimoDevido() { return somaMes(mesAtualL(), -1); }
   function seqMeses(a, b) { var out = [], m = a, g = 0; while (m <= b && g++ < 400) { out.push(m); m = somaMes(m, 1); } return out; }
   function difMeses(a, b) { var p = a.split('-'), q = b.split('-'); return (Number(q[0]) - Number(p[0])) * 12 + Number(q[1]) - Number(p[1]); }
   function situacaoPor(n) { var c = D().config; return n >= c.mesesInadimplente ? 'inadimplente' : n >= c.mesesAtraso ? 'atrasado' : 'em dia'; }
   function ordemCh(a, b) { var x = parseInt(a.chacara, 10), y = parseInt(b.chacara, 10); if (x !== y) return (isNaN(x) ? 1e9 : x) - (isNaN(y) ? 1e9 : y); return String(a.chacara).localeCompare(String(b.chacara)); }
 
   // ---------- Adimplência ----------
+  // Pagamentos feitos antes desta data seguem a regra antiga (um pagamento no mês = mês pago); depois, vale a soma. Igual ao servidor.
+  var PARCIAL_DESDE = '2026-11-25';
   function pagosPorChacara() {
     var mapa = {};
-    ativos().forEach(function (l) { if (l.categoria === 'Mensalidade' && l.mes) (mapa[l.chacara] = mapa[l.chacara] || {})[l.mes] = l; });
+    ativos().forEach(function (l) {
+      if (l.categoria !== 'Mensalidade' || !l.mes) return;
+      var o = ((mapa[l.chacara] = mapa[l.chacara] || {})[l.mes] = mapa[l.chacara][l.mes] || { novo: 0, legado: 0, lans: [], data: '', pagoPor: '' });
+      o[l.criadoEm && l.criadoEm < PARCIAL_DESDE ? 'legado' : 'novo'] += l.valor;
+      o.lans.push(l); if (l.data > o.data) { o.data = l.data; o.pagoPor = l.pagoPor; }
+    });
     return mapa;
   }
+  function devidoMes(a, m) { return a.mensalAnt && m < a.mensalAnt.desde ? a.mensalAnt.valor : a.mensalidade; }
   function adimplencia(incluirInativos) {
     var d = D(), pagos = pagosPorChacara(), fim = ultimoDevido();
     return (d.associados || []).filter(function (a) { return incluirInativos || a.ativo !== false; }).map(function (a) {
-      var p = pagos[a.chacara] || {}, desde = a.desde || mesAtualL();
-      var abertos = seqMeses(desde, fim).filter(function (m) { return !p[m]; });
-      return { id: a.id, chacara: a.chacara, nome: a.nome || '', celular: a.celular || '', mensalidade: a.mensalidade || (d.config.mensalidadePadrao || 60), cobrarDesde: desde,
-        obs: a.obs || '', regularizacao: a.regularizacao || '', ativo: a.ativo !== false, terrenos: a.terrenos || [], pagos: p, abertos: abertos, situacao: situacaoPor(abertos.length) };
+      var info = pagos[a.chacara] || {}, desde = a.desde || mesAtualL();
+      var r = { id: a.id, chacara: a.chacara, nome: a.nome || '', celular: a.celular || '', mensalidade: a.mensalidade || (d.config.mensalidadePadrao || 60), cobrarDesde: desde,
+        obs: a.obs || '', regularizacao: a.regularizacao || '', ativo: a.ativo !== false, terrenos: a.terrenos || [], mensalAnt: a.mensalAnt || null };
+      var pg = {};
+      Object.keys(info).forEach(function (m) {
+        var o = info[m], dev = devidoMes(r, m), efetivo = (o.legado > 0 ? Math.max(o.legado, dev) : 0) + o.novo, bruto = r2(o.novo + o.legado);
+        pg[m] = { valor: bruto, efetivo: r2(efetivo), devido: dev, completo: efetivo >= dev - 0.005, parcial: efetivo < dev - 0.005, mais: bruto > dev + 0.005, data: o.data, pagoPor: o.pagoPor, lans: o.lans };
+      });
+      var abertos = seqMeses(desde, fim).filter(function (m) { return !(pg[m] && pg[m].completo); });
+      r.pagos = pg; r.abertos = abertos; r.situacao = situacaoPor(abertos.length);
+      r.devendo = r2(abertos.reduce(function (t, m) { return t + devidoMes(r, m) - (pg[m] ? pg[m].efetivo : 0); }, 0));
+      return r;
     }).sort(ordemCh);
   }
 
@@ -726,8 +761,8 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
       var contagem = d.contagem;
       if (!contagem) {
         var ad = adimplencia(false), mA = mesAtualL();
-        contagem = { total: ad.length, pagaramMes: ad.filter(function (x) { return x.pagos && x.pagos[mA]; }).length,
-          emDiaFalta: ad.filter(function (x) { return x.situacao === 'em dia' && !(x.pagos && x.pagos[mA]); }).length,
+        contagem = { total: ad.length, pagaramMes: ad.filter(function (x) { return x.pagos[mA] && x.pagos[mA].completo; }).length,
+          emDiaFalta: ad.filter(function (x) { return x.situacao === 'em dia' && !(x.pagos[mA] && x.pagos[mA].completo); }).length,
           atrasados: ad.filter(function (x) { return x.situacao === 'atrasado'; }).length, inadimplentes: ad.filter(function (x) { return x.situacao === 'inadimplente'; }).length };
       }
       return { contagem: contagem, nome: d.config.nomeAssociacao, mes: ym, mesAtual: mesAtualL(), saldoAtual: saldoAte(), entradasMes: r2(tot(ent)), saidasMes: r2(tot(sai)),
@@ -757,7 +792,7 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
     },
     historicoChacara: function (ch) {
       var a = adimplencia(true).filter(function (x) { return x.chacara === ch && x.ativo; })[0] || adimplencia(true).filter(function (x) { return x.chacara === ch; })[0] || null;
-      var meses = a ? seqMeses(a.cobrarDesde, ultimoDevido()).reverse().map(function (m) { var l = a.pagos[m]; return { mes: m, pago: !!l, data: l ? l.data : '', valor: l ? l.valor : a.mensalidade, pagoPor: l ? l.pagoPor : '' }; }) : [];
+      var meses = a ? seqMeses(a.cobrarDesde, ultimoDevido()).reverse().map(function (m) { var p = a.pagos[m]; return { mes: m, pago: !!p && p.completo, parcial: !!p && p.parcial, data: p ? p.data : '', valor: p ? p.valor : devidoMes(a, m), devido: devidoMes(a, m), pagoPor: p ? p.pagoPor : '' }; }) : [];
       return { associado: a, meses: meses,
         movimentos: lancamentos().filter(function (l) { return l.chacara === ch; }).sort(function (x, y) { return y.data.localeCompare(x.data); }),
         reservas: (D().reservas || []).filter(function (r) { return r.chacara === ch; }).sort(function (x, y) { return y.dia.localeCompare(x.dia); }) };
@@ -783,7 +818,7 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
     relatorioAdimplencia: function () {
       var c = D().config;
       return { regras: { atraso: c.mesesAtraso, inadimplente: c.mesesInadimplente, vencimento: c.diaVencimento },
-        associados: adimplencia(false).map(function (a) { return Object.assign({}, a, { devendo: r2(a.abertos.length * a.mensalidade) }); }) };
+        associados: adimplencia(false).map(function (a) { return a; }) };
     },
     reservasDiretoria: function () {
       var d = D(), hj = hojeLocal(), rs = d.reservas || [];
@@ -904,22 +939,24 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
 
   // ---------- Tabela de adimplência mês a mês ----------
   function estadoMes(a, m, fim) {
-    if (a.pagos && a.pagos[m]) return 'pg';
+    var p = a.pagos && a.pagos[m];
+    if (p) return !p.completo ? 'pp' : m > mesAtualL() ? 'ad' : 'pg';
     if (m < a.cobrarDesde) return 'nc';
     if (m > fim) return 'av';
     return difMeses(m, fim) + 1 >= 3 ? 'r' : 'a';
   }
   // No celular a tabela rola de lado: abre mostrando os meses mais recentes.
   function rolaGrade() { setTimeout(function () { $$('.grade-wrap').forEach(function (w) { w.scrollLeft = w.scrollWidth; }); }, 0); }
-  var ROT_EST = { pg: 'pago', a: 'em atraso', r: '3 meses ou mais de atraso', nc: 'não cobrado', av: 'ainda não venceu' };
+  var ROT_EST = { pg: 'pago', pp: 'pago em parte', ad: 'pago adiantado', a: 'em atraso', r: '3 meses ou mais de atraso', nc: 'não cobrado', av: 'ainda não venceu' };
+  function reaisCurto(v) { v = Math.round(Number(v) * 100) / 100; return 'R$ ' + (v % 1 ? v.toFixed(2).replace('.', ',') : String(v)); }
   function gradeAdim(lista, opc) {
     opc = opc || {};
     var fimJan = S.gradeFim || mesAtualL(), meses = seqMeses(somaMes(fimJan, -11), fimJan), fim = ultimoDevido();
     var nav = '<div class="grade-nav nao-imprimir"><button type="button" class="btn sec peq" data-acao="gradeNav" data-n="-12">' + ic('esq') + '12 meses anteriores</button>' +
       '<strong>' + mesCurto(meses[0]) + ' a ' + mesCurto(meses[11]) + '</strong>' +
       '<button type="button" class="btn sec peq" data-acao="gradeNav" data-n="12"' + (fimJan >= mesAtualL() ? ' disabled' : '') + '>Mais recentes' + ic('dir') + '</button></div>';
-    var leg = '<div class="legenda-grade"><span><i class="q pg"></i>Pago</span><span><i class="q a"></i>Em atraso</span><span><i class="q r"></i>3 meses ou mais de atraso</span>' +
-      '<span><i class="q av"></i>Ainda não venceu</span><span><i class="q nc"></i>Não cobrado</span></div>';
+    var leg = '<div class="legenda-grade"><span><i class="q pg"></i>Pago</span><span><i class="q pp"></i>Pago em parte</span><span><i class="q ad"></i>Adiantado</span><span><i class="q a"></i>Em atraso</span><span><i class="q r"></i>3 meses ou mais de atraso</span>' +
+      '<span><i class="q av"></i>Ainda não venceu</span><span><i class="q nc"></i>Não cobrado</span>' + (S.token ? '<span><b class="conf">⚑</b>Pagou a mais, conferir</span>' : '') + '</div>';
     var cab = '<tr><th class="fixa">Chácara</th>' + (opc.nomes ? '<th class="nome-col">Nome</th>' : '') + meses.map(function (m) {
       return '<th class="mes-col"><span>' + MESES_C[Number(m.slice(5)) - 1] + '</span><small>' + m.slice(2, 4) + '</small></th>';
     }).join('') + '<th>Situação</th></tr>';
@@ -928,9 +965,11 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
       return '<tr><th class="fixa" scope="row">' + chCel + '</th>' + (opc.nomes ? '<td class="nome-col">' + (opc.editar ? '<button type="button" class="ch-btn" data-acao="verAssoc" data-ch="' + esc(a.chacara) + '" aria-label="Ver lançamentos de ' + esc(a.nome) + '">' + esc(a.nome) + '</button>' : esc(a.nome)) + (textoTerrenos(a) ? '<small class="ter-info">' + esc(textoTerrenos(a)) + '</small>' : '') + '</td>' : '') +
         meses.map(function (m) {
           var e = estadoMes(a, m, fim);
-          // Mês pago: botão que abre o registro do pagamento
-          if (e === 'pg') return '<td class="cel"><button type="button" class="q pg" data-acao="verPagto" data-ch="' + esc(a.chacara) + '" data-mes="' + m + '"' + (opc.nomes ? ' data-adm="1"' : '') +
-            ' title="' + mesCurto(m) + ': pago. Toque para ver o pagamento" aria-label="Chácara ' + esc(a.chacara) + ', ' + mesCurto(m) + ': pago. Ver pagamento">' + ic('ok') + '</button></td>';
+          // Mês com pagamento (completo, parcial ou adiantado): botão com o valor, que abre o registro
+          if (e === 'pg' || e === 'pp' || e === 'ad') { var pm = a.pagos[m];
+            return '<td class="cel"><button type="button" class="q val ' + e + '" data-acao="verPagto" data-ch="' + esc(a.chacara) + '" data-mes="' + m + '"' + (opc.nomes ? ' data-adm="1"' : '') +
+              ' title="' + mesCurto(m) + ': ' + ROT_EST[e] + '. Toque para ver" aria-label="Chácara ' + esc(a.chacara) + ', ' + mesCurto(m) + ': ' + ROT_EST[e] + ', ' + reaisCurto(pm.valor) + '. Ver pagamento">' +
+              reaisCurto(pm.valor) + (S.token && pm.mais ? '<b class="conf" aria-label="pagou a mais, conferir">⚑</b>' : '') + '</button></td>'; }
           return '<td class="cel"><span class="q ' + e + '" title="' + mesCurto(m) + ': ' + ROT_EST[e] + '"><span class="sr">' + mesCurto(m) + ': ' + ROT_EST[e] + '</span>' + (e === 'r' ? ic('x') : '') + '</span></td>';
         }).join('') +
         '<td>' + selo(a.situacao) + '</td></tr>';
@@ -1462,20 +1501,21 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
         '<div class="campo"><label for="mCh">Chácara</label><select id="mCh">' + opcoesChacara('Escolha a chácara') + '</select></div>' +
         '<div id="mInfo"></div>' +
         '<div id="mResto" hidden>' +
-          '<fieldset><legend>Quais meses está pagando?</legend><div class="opcoes" id="mMeses"></div></fieldset>' +
-          '<div class="campo" style="margin-top:14px"><label for="mOutro">Outro mês (atrasado ou adiantado)</label>' +
+          '<div class="dupla" style="margin-top:14px">' + campoValor('mValor', 0, 'Valor recebido') + '<div class="campo"><label for="mData">Data do pagamento</label><input id="mData" type="date" value="' + p.hoje + '" max="' + p.hoje + '"></div></div>' +
+          '<fieldset style="margin-top:18px"><legend>Para quais meses?</legend>' +
+            '<p class="suave peq" style="margin:2px 0 10px">Distribuímos o valor do mês mais antigo para o mais novo. Toque em um valor para mudar.</p>' +
+            '<div class="meses-dist" id="mMeses"></div><div id="mSoma" aria-live="polite"></div></fieldset>' +
+          '<div class="campo" style="margin-top:14px"><label for="mOutro">Outro mês</label>' +
             '<div class="btns"><input id="mOutro" type="month" style="flex:1 1 180px;min-width:0;width:auto"><button class="btn sec" type="button" data-acao="addMes">' + ic('mais') + 'Incluir</button></div>' +
-            '<span class="dica">Use para quem está pagando um mês antigo e se regularizando.</span></div>' +
-          '<div class="dupla" style="margin-top:18px">' + campoValor('mValor', 0, 'Valor de cada mês') + '<div class="campo"><label for="mData">Data do pagamento</label><input id="mData" type="date" value="' + p.hoje + '" max="' + p.hoje + '"></div></div>' +
+            '<span class="dica">Para incluir na lista um mês que não apareceu.</span></div>' +
           '<div style="margin-top:18px">' + campoPagoPor() + '</div>' +
           '<div style="margin-top:18px">' + campoArquivo('mArq') + '</div>' +
-          '<div class="aviso info" style="margin-top:18px" id="mTotal"></div>' +
           '<div id="lancMsg" aria-live="polite" style="margin-top:18px"></div>' +
           '<button class="btn largo" type="submit" style="margin-top:18px">' + ic('ok') + 'Salvar mensalidade</button>' +
         '</div></form>';
       ligaValores(corpo); ligaArquivos(corpo);
       $('#mCh').addEventListener('change', mostraMeses);
-      $('#mValor').addEventListener('input', totalMens);
+      $('#mValor').addEventListener('input', function () { S.mManual = false; distribui(); });
     } else {
       var ent = t === 'entrada';
       var cats = ent ? CATS_ENT : CATS_SAI;
@@ -1496,55 +1536,81 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
     }
   }
 
+  // Valor que ainda falta em um mês para ficar completo (conta o que já foi pago, inclusive em partes)
+  function faltaMes(a, m) { var p = a.pagos && a.pagos[m], dev = devidoMes(a, m); return Math.max(0, Math.round((dev - (p ? p.efetivo : 0)) * 100) / 100); }
+  function rotuloMes(a, m) {
+    var atual = S.painel.mesAtual, p = a.pagos && a.pagos[m];
+    var tag = m < atual ? '<span class="tag t-ab">em atraso</span>' : m === atual ? '<span class="tag t-fut">mês atual</span>' : '<span class="tag t-fut">adiantado</span>';
+    return '<strong>' + esc(mesCurto(m)) + '</strong>' + tag + '<small>' + (p ? 'já pago ' + brl(p.valor) + ' · ' : '') + 'falta ' + brl(faltaMes(a, m)) + '</small>';
+  }
+  function linhaMes(a, m, v) {
+    return '<div class="mes-linha" data-mes="' + m + '"><div class="mes-rot">' + rotuloMes(a, m) + '</div>' +
+      '<div class="valor-campo"><span>R$</span><input type="text" inputmode="numeric" data-valor aria-label="Valor para ' + esc(mesCurto(m)) + '" value="' + (v ? fmtValorCampo(v) : '') + '" placeholder="0,00"></div></div>';
+  }
+  function mesesSugeridos(a) {
+    var atual = S.painel.mesAtual, lista = a.abertos.slice(), i;
+    if (lista.indexOf(atual) < 0 && a.cobrarDesde <= atual) lista.push(atual);
+    for (i = 1; lista.length < a.abertos.length + 4 && i < 8; i++) { var f = somaMes(atual, i); if (lista.indexOf(f) < 0 && faltaMes(a, f) > 0) lista.push(f); }
+    return lista.sort();
+  }
   function mostraMeses() {
     var a = assocPorCh($('#mCh').value);
     $('#mResto').hidden = !a;
+    S.mManual = false;
     if (!a) { $('#mInfo').innerHTML = ''; return; }
     $('#mInfo').innerHTML = '<div class="cartao plano" style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;background:var(--papel)"><strong style="font-size:1.1rem">' + esc(a.nome) + '</strong>' + selo(a.situacao) +
-      '<span class="suave">' + (a.abertos.length ? a.abertos.length + (a.abertos.length === 1 ? ' mês' : ' meses') + ' em aberto' : 'Nada em aberto') + '</span></div>';
-    var futuros = [], m = S.painel.mesAtual;
-    for (var i = 0; futuros.length < 3 && i < 6; i++) { var mm = somaMes(m, i); if (a.abertos.indexOf(mm) < 0) futuros.push(mm); }
-    var html = a.abertos.map(function (mm, k) {
-      return '<label class="opcao"><input type="checkbox" name="mes" value="' + mm + '"' + (k === 0 ? ' checked' : '') + '><span><span class="marca"></span><span>' + mesCurto(mm) + '<small>Em aberto</small></span></span></label>';
-    }).join('') + futuros.map(function (mm) {
-      return '<label class="opcao"><input type="checkbox" name="mes" value="' + mm + '"><span><span class="marca"></span><span>' + mesCurto(mm) + '<small>Adiantado</small></span></span></label>';
-    }).join('');
-    $('#mMeses').innerHTML = html || '';
-    if (!a.abertos.length) $('#mMeses').insertAdjacentHTML('beforebegin', '');
-    $('#mValor').value = fmtValorCampo(a.mensalidade);
-    $$('#mMeses input').forEach(function (i) { i.addEventListener('change', totalMens); });
-    totalMens();
+      '<span class="suave">' + (a.abertos.length ? a.abertos.length + (a.abertos.length === 1 ? ' mês' : ' meses') + ' em aberto · ' + brl(a.devendo) : 'Nada em aberto') + '</span></div>';
+    $('#mMeses').innerHTML = mesesSugeridos(a).map(function (m) { return linhaMes(a, m, 0); }).join('');
+    ligaValores($('#mMeses'));
+    $$('#mMeses input').forEach(function (i) { i.addEventListener('input', function () { S.mManual = true; somaMens(); }); });
+    if (!centavos($('#mValor').value)) $('#mValor').value = fmtValorCampo(a.mensalidade);
+    distribui();
+  }
+  // Distribuição automática: do mês mais antigo ao mais novo, até o que falta em cada um; o que sobrar vai para os meses seguintes.
+  function distribui() {
+    var a = assocPorCh($('#mCh').value); if (!a) return;
+    var resta = Math.round(centavos($('#mValor').value) * 100);
+    $$('#mMeses .mes-linha').sort(function (x, y) { return x.dataset.mes < y.dataset.mes ? -1 : 1; }).forEach(function (l, k, todas) {
+      var m = l.dataset.mes, falta = Math.round(faltaMes(a, m) * 100) || Math.round(devidoMes(a, m) * 100);
+      var tem = k === todas.length - 1 ? resta : Math.min(resta, falta);
+      if (!(faltaMes(a, m) > 0) && k !== todas.length - 1) tem = 0;
+      resta -= tem; l.querySelector('input').value = tem ? fmtValorCampo(tem / 100) : '';
+    });
+    somaMens();
+  }
+  function totalLinhas() { return $$('#mMeses input').reduce(function (t, i) { return t + Math.round(centavos(i.value) * 100); }, 0) / 100; }
+  function somaMens() {
+    var recebido = centavos($('#mValor').value), dist = totalLinhas(), dif = Math.round((recebido - dist) * 100) / 100;
+    $('#mSoma').innerHTML = '<div class="soma-dist ' + (dif === 0 && dist > 0 ? 'ok' : 'erro') + '"><span>Distribuído: ' + brl(dist) + ' de ' + brl(recebido) + '</span><strong>' +
+      (dist <= 0 ? 'Informe o valor' : dif === 0 ? '✓ confere' : dif > 0 ? 'faltam ' + brl(dif) + ' para distribuir' : 'passou ' + brl(-dif)) + '</strong></div>' +
+      (S.mManual ? '<button class="btn sec peq" type="button" data-acao="redistribuir" style="margin-top:8px">Distribuir de novo automaticamente</button>' : '');
   }
   function incluirMes() {
-    var v = $('#mOutro').value;
+    var v = $('#mOutro').value, a = assocPorCh($('#mCh').value);
     if (!/^\d{4}-\d{2}$/.test(v)) { aviso('Escolha o mês no campo "Outro mês".', 'erro'); return; }
-    var ja = $$('#mMeses input').filter(function (i) { return i.value === v; })[0];
-    if (ja) { ja.checked = true; totalMens(); return; }
-    var rot = v < S.painel.mesAtual ? 'Atrasado' : v > S.painel.mesAtual ? 'Adiantado' : 'Este mês';
-    $('#mMeses').insertAdjacentHTML('afterbegin', '<label class="opcao"><input type="checkbox" name="mes" value="' + v + '" checked><span><span class="marca"></span><span>' + mesCurto(v) + '<small>' + rot + '</small></span></span></label>');
-    $('#mMeses input').addEventListener('change', totalMens);
-    $('#mOutro').value = '';
-    totalMens();
-  }
-  function totalMens() {
-    var n = $$('#mMeses input:checked').length, v = centavos($('#mValor').value);
-    $('#mTotal').innerHTML = ic('moeda') + '<strong>Total: ' + brl(n * v) + '</strong><p>' + n + ' mês' + (n === 1 ? '' : 'es') + ' × ' + brl(v) + '</p>';
+    if (!a) { aviso('Escolha a chácara primeiro.', 'erro'); return; }
+    if (!$$('#mMeses .mes-linha').some(function (l) { return l.dataset.mes === v; })) {
+      var antes = $$('#mMeses .mes-linha').map(function (l) { return l.dataset.mes; }).concat([v]).sort(), pos = antes.indexOf(v), caixa_ = $('#mMeses');
+      var tmp = document.createElement('div'); tmp.innerHTML = linhaMes(a, v, 0); var novo = tmp.firstChild;
+      if (pos >= caixa_.children.length) caixa_.appendChild(novo); else caixa_.insertBefore(novo, caixa_.children[pos]);
+      ligaValores(novo); novo.querySelector('input').addEventListener('input', function () { S.mManual = true; somaMens(); });
+    }
+    $('#mOutro').value = ''; S.mManual = false; distribui();
   }
   function salvarMens(f) {
-    var meses = $$('#mMeses input:checked').map(function (i) { return i.value; });
-    var ch = $('#mCh').value, valor = centavos($('#mValor').value);
-    if (!meses.length) { $('#lancMsg').innerHTML = caixa('atr', 'Marque os meses', 'Marque pelo menos um mês que está sendo pago.'); return; }
-    if (!(valor > 0)) { $('#lancMsg').innerHTML = caixa('atr', 'Confira o valor', 'Informe o valor de cada mês.'); return; }
-    var jaPagos = (pagosPorChacara()[ch]) || {};
-    var rep = meses.filter(function (m) { return jaPagos[m]; });
-    if (rep.length) { $('#lancMsg').innerHTML = caixa('inad', 'Mês já pago', 'Estes meses já estão pagos: ' + rep.map(mesCurto).join(', ') + '.'); return; }
+    var ch = $('#mCh').value, recebido = centavos($('#mValor').value);
+    var dist = $$('#mMeses .mes-linha').map(function (l) { return { mes: l.dataset.mes, valor: centavos(l.querySelector('input').value) }; }).filter(function (d) { return d.valor > 0; });
+    if (!(recebido > 0)) { $('#lancMsg').innerHTML = caixa('atr', 'Confira o valor', 'Informe o valor recebido.'); return; }
+    if (!dist.length) { $('#lancMsg').innerHTML = caixa('atr', 'Escolha os meses', 'Coloque valor em pelo menos um mês.'); return; }
+    var soma = Math.round(dist.reduce(function (t, d) { return t + d.valor * 100; }, 0)) / 100;
+    if (Math.round(soma * 100) !== Math.round(recebido * 100)) { $('#lancMsg').innerHTML = caixa('atr', 'A soma dos meses não confere', 'Os meses somam ' + brl(soma) + ', mas o valor recebido é ' + brl(recebido) + '. Ajuste os valores.'); return; }
     var btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.innerHTML = 'Salvando…';
     lerArquivo($('#mArq')).then(function (arq) {
-      enfileirar('lancarMensalidade', { chacara: ch, meses: meses, valorPorMes: valor, data: $('#mData').value, pagoPor: $('#lPor').value, arquivo: arq });
-      var total = valor * meses.length, off = navigator.onLine === false;
-      aviso('Mensalidade salva: ' + brl(total) + '.');
+      enfileirar('lancarMensalidade', { chacara: ch, distribuicao: dist, data: $('#mData').value, pagoPor: $('#lPor').value, arquivo: arq });
+      var off = navigator.onLine === false;
+      aviso('Mensalidade salva: ' + brl(soma) + '.');
       S.painel = LOCAL.painel(); desenhaLanc(); $('#mCh').value = ch; mostraMeses();
-      $('#lancMsg').innerHTML = caixa('ok', 'Pagamento salvo', 'Chácara ' + ch + ': ' + meses.map(mesCurto).join(', ') + ' · ' + brl(total) +
+      $('#lancMsg').innerHTML = caixa('ok', 'Pagamento salvo', 'Chácara ' + ch + ': ' + dist.map(function (d) { return mesCurto(d.mes) + ' ' + brl(d.valor); }).join(' · ') + ' · total ' + brl(soma) +
         (off ? '\nSem internet agora: ele fica guardado neste aparelho e é enviado sozinho quando a conexão voltar.' : ''));
       if (!off) sincronizar();
     }).catch(function (e) { btn.disabled = false; btn.innerHTML = ic('ok') + 'Salvar mensalidade'; falha(e, $('#lancMsg')); });
@@ -1633,14 +1699,20 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
   }
   // Registro do pagamento de um mês (toque no quadradinho verde da tabela de mensalidades)
   function verPagto(ch, mes, adm) {
-    var a = adimplencia(true).filter(function (x) { return x.chacara === ch; })[0], l = a && a.pagos[mes];
-    if (!l) { aviso('Não encontrei esse pagamento. Toque em Sincronizar e tente de novo.', 'erro'); return; }
-    if (adm && S.token) { verLanc(l); return; }
-    var juntos = Object.keys(a.pagos).filter(function (m) { var o = a.pagos[m]; return m !== mes && o.data === l.data; }).sort();
-    var linhas = [['Situação', 'Pago'], ['Mês da mensalidade', mesNome(mes)], ['Data do pagamento', dataBR(l.data)], ['Valor', brl(l.valor)]];
-    if (juntos.length) linhas.push(['Pago no mesmo dia', juntos.map(mesCurto).join(', ')]);
-    abrirModal('Mensalidade de ' + mesNome(mes), caixa('ok', 'Pagamento registrado', 'A diretoria lançou este pagamento no caixa da associação.') +
-      '<div class="tabela" style="margin-top:14px"><table><tbody>' + linhas.map(function (r) { return '<tr><th scope="row">' + r[0] + '</th><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>',
+    var a = adimplencia(true).filter(function (x) { return x.chacara === ch; })[0], p = a && a.pagos[mes];
+    if (!p) { aviso('Não encontrei esse pagamento. Toque em Sincronizar e tente de novo.', 'erro'); return; }
+    var dif = Math.round((p.efetivo - p.devido) * 100) / 100;
+    var linhas = [['Situação', p.completo ? (mes > S.painel.mesAtual ? 'Pago adiantado' : 'Pago completo') : 'Pago em parte'], ['Mês da mensalidade', mesNome(mes)], ['Valor da mensalidade', brl(p.devido)], ['Recebido neste mês', brl(p.valor)]];
+    if (!p.completo) linhas.push(['Ainda falta', brl(-dif)]);
+    if (S.token && p.mais) linhas.push(['Conferir', 'Recebeu ' + brl(p.valor - p.devido) + ' a mais do que a mensalidade']);
+    var lista = p.lans.slice().sort(function (x, y) { return x.data < y.data ? -1 : 1; }).map(function (l) {
+      var txt = dataBR(l.data) + ' · ' + brl(l.valor) + (l.pagoPor ? ' · pago por ' + l.pagoPor : '');
+      return S.token ? '<li><button type="button" class="btn sec largo" style="justify-content:flex-start" data-acao="verLancId" data-id="' + esc(l.id) + '">' + esc(txt) + '</button></li>' : '<li>' + esc(txt) + '</li>';
+    }).join('');
+    abrirModal('Mensalidade de ' + mesNome(mes), caixa(p.completo ? 'ok' : 'atr', p.completo ? 'Mês pago' : 'Pago em parte', p.completo ? 'A diretoria registrou o valor completo deste mês.' : 'O valor registrado ainda não cobre a mensalidade deste mês.') +
+      '<div class="tabela" style="margin-top:14px"><table><tbody>' + linhas.map(function (r) { return '<tr><th scope="row">' + r[0] + '</th><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<h3 style="margin:16px 0 8px">Pagamentos deste mês</h3><ul class="lista-simples" style="list-style:none;padding:0;display:grid;gap:8px">' + lista + '</ul>' +
+      (S.token ? '<p class="suave peq" style="margin-top:8px">Toque em um pagamento para corrigir ou cancelar.</p>' : ''),
       'Chácara ' + ch);
   }
   function verLanc(x, volta) {
@@ -1710,7 +1782,7 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
       $('#asResumo').textContent = p.associados.length + ' chácaras. Toque no nome para ver e corrigir os lançamentos, ou no número para editar o cadastro.';
       $('#listaAs').innerHTML = '<section class="cartao pilha" style="gap:12px">' + gradeAdim(l, { nomes: true, editar: true }) + '</section>'; return;
     }
-    var aberto = function (a) { return a.abertos.length ? a.abertos.length + (a.abertos.length === 1 ? ' mês' : ' meses') + ' · ' + brl(a.abertos.length * a.mensalidade) : 'Nada'; };
+    var aberto = function (a) { return a.abertos.length ? a.abertos.length + (a.abertos.length === 1 ? ' mês' : ' meses') + ' · ' + brl(a.devendo) : 'Nada'; };
     var mesesAb = function (a) { return a.abertos.length ? a.abertos.map(mesCurto).join(', ') : '—'; };
     var zap = function (a) { return a.celular ? '<a class="btn zap peq" href="' + linkZap(a.celular, 'Olá, ' + a.nome.split(' ')[0] + '! Aqui é a diretoria do Recanto da Siriema.') + '" target="_blank" rel="noopener">' + ic('zap') + 'WhatsApp</a>' : ''; };
     var acoes = function (a) { return '<div class="btns"><button class="btn sec peq" type="button" data-acao="verAssoc" data-ch="' + esc(a.chacara) + '">' + ic('olho') + 'Histórico</button>' +
@@ -1835,7 +1907,7 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
         '<div class="btns">' + (a.celular ? '<a class="btn zap peq" href="' + linkZap(a.celular, zapTxt) + '" target="_blank" rel="noopener">' + ic('zap') + 'WhatsApp</a>' : '') +
         '<button class="btn sec peq" type="button" data-acao="editarAssoc" data-ch="' + esc(a.chacara) + '">' + ic('lapis') + 'Editar</button>' +
         '<button class="btn peq" type="button" data-acao="lancarPara" data-ch="' + esc(a.chacara) + '">' + ic('mais') + 'Lançar mensalidade</button></div></div>' +
-        '<section><h3 style="margin-bottom:10px">Mensalidades</h3>' + (a.abertos.length ? '<p class="suave" style="margin-bottom:10px">Em aberto: ' + a.abertos.map(mesCurto).join(', ') + ' · total ' + brl(a.abertos.length * a.mensalidade) + '</p>' : '') +
+        '<section><h3 style="margin-bottom:10px">Mensalidades</h3>' + (a.abertos.length ? '<p class="suave" style="margin-bottom:10px">Em aberto: ' + a.abertos.map(mesCurto).join(', ') + ' · total ' + brl(a.devendo) + '</p>' : '') +
         (h.meses.length ? '<div class="meses">' + h.meses.map(function (m) {
           return '<div class="mes ' + (m.pago ? 'pago' : 'aberto') + '">' + mesCurto(m.mes) + '<small>' + (m.pago ? 'Pago ' + dataCurta(m.data) : 'Em aberto') + '</small></div>';
         }).join('') + '</div>' : '<p class="suave">Nenhuma mensalidade vencida ainda.</p>') + '</section>' +
@@ -2006,7 +2078,7 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
         l.forEach(function (a) { if (a.situacao === 'em dia') t.emDia++; else if (a.situacao === 'atrasado') t.atrasado++; else t.inadimplente++; });
         var devendo = l.reduce(function (s, a) { return s + a.devendo; }, 0);
         corpo.innerHTML = cabImpressao('Relatório de adimplência') + '<div class="pilha">' + contas(t) +
-          '<p class="suave">Vencimento no dia ' + r.regras.vencimento + '. Atrasado com ' + r.regras.atraso + ' meses em aberto; inadimplente com ' + r.regras.inadimplente + ' ou mais. Total em aberto: <strong style="color:var(--tinta)">' + brl(devendo) + '</strong>.</p>' +
+          '<p class="suave">O atraso conta quando o mês termina. Atrasado com ' + r.regras.atraso + ' meses em aberto; inadimplente com ' + r.regras.inadimplente + ' ou mais. Total em aberto: <strong style="color:var(--tinta)">' + brl(devendo) + '</strong>.</p>' +
           '<section class="cartao pilha" style="gap:12px">' + gradeAdim(r.associados, { nomes: true, editar: true }) + '</section>' +
           '<h3 style="margin-top:8px">Quem está devendo</h3>' +
           '<ul class="lista adim cartao" style="padding-block:4px">' +
@@ -2041,7 +2113,7 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
               '<label class="opcao"><input type="radio" name="cf_conf" value="sim"' + (cfg.conferirCelular !== 'não' ? ' checked' : '') + '><span><span class="marca"></span><span>Sim<small>Evita reserva em nome de outra chácara</small></span></span></label>' +
               '<label class="opcao"><input type="radio" name="cf_conf" value="não"' + (cfg.conferirCelular === 'não' ? ' checked' : '') + '><span><span class="marca"></span>Não</span></label></div></fieldset></section>' +
           '<section class="cartao pilha"><h2>Mensalidades</h2>' +
-            '<div class="dupla">' + campo('mensalidadePadrao', 'Mensalidade padrão', 'Usada ao cadastrar um associado novo.', 'valor') + campo('diaVencimento', 'Dia do vencimento', '', 'number') + '</div>' +
+            '<div class="dupla">' + campo('mensalidadePadrao', 'Mensalidade padrão', 'Usada ao cadastrar um associado novo.', 'valor') + campo('diaVencimento', 'Dia do vencimento', 'Só informativo: o atraso conta quando o mês termina.', 'number') + '</div>' +
             '<div class="dupla">' + campo('mesesAtraso', 'Atrasado a partir de (meses)', '', 'number') + campo('mesesInadimplente', 'Inadimplente a partir de (meses)', 'Não vota e não reserva a área de lazer.', 'number') + '</div></section>' +
           '<section class="cartao pilha"><h2>Caixa</h2><p class="suave">O saldo do portal começa com este valor, no dia informado.</p>' +
             '<div class="dupla">' + campo('saldoInicial', 'Saldo no dia da abertura', '', 'valor') + campo('dataAbertura', 'Dia da abertura', '', 'date') + '</div></section>' +
@@ -2102,6 +2174,7 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
     lancTipo: function (el) { S.lancTipo = el.dataset.tipo; $$('.segmento [data-acao=lancTipo]').forEach(function (b) { b.setAttribute('aria-selected', b === el); }); desenhaLanc(); },
     lancarPara: function (el) { var ch = el.dataset.ch; S.lancTipo = 'mensalidade'; fecharModal(); ir('lancar'); var t = setInterval(function () { var s = $('#mCh'); if (s) { clearInterval(t); s.value = ch; mostraMeses(); } }, 80); setTimeout(function () { clearInterval(t); }, 8000); },
     verMov: function (el) { verMov(Number(el.dataset.i)); },
+    verLancId: function (el) { var x = lancamentos().filter(function (l) { return l.id === el.dataset.id; })[0]; if (x) verLanc(x); },
     verMovAs: function (el) { verLanc(S.histMov[Number(el.dataset.i)], el.dataset.ch); },
     editarLanc: function (el) {
       var x = lancamentos().filter(function (l) { return l.id === el.dataset.id; })[0];
@@ -2150,6 +2223,7 @@ button.q:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
     ativarUsuario: function (el) { if (precisaInternet()) return; chamar('ativarUsuario', S.token, el.dataset.id, el.dataset.ativo === '1').then(function () { aviso('Pronto.'); return sincronizar().then(function () { ir('config'); }); }).catch(falha); },
     trocarMinhaSenha: function () { abrirTrocaSenha(false); },
     addMes: function () { incluirMes(); },
+    redistribuir: function () { S.mManual = false; distribui(); },
     verCompPub: function (el) {
       abrirModal('Comprovante da despesa', carregando('Abrindo o comprovante…'));
       chamar('comprovantePublico', el.dataset.id).then(function (a) { mostraComprovante(a, 'Comprovante da despesa'); }).catch(function (e) { falha(e, $('#mCorpo')); });
