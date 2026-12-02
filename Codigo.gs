@@ -120,6 +120,38 @@ function setup() {
 /** Quando alguém edita a planilha direto, o portal deixa de usar os dados guardados em cache. */
 function onEdit() { mudouDados_(); }
 
+/**
+ * ZERAR O PORTAL (rode uma única vez pelo editor, depois de fazer uma cópia da planilha).
+ * Apaga associados, terrenos, lançamentos, campanhas, reservas, avisos e histórico.
+ * Volta as configurações ao padrão. Mantém os usuários (login da diretoria).
+ * Não grava nenhum dado de exemplo. Se já foi usada, recusa rodar de novo.
+ */
+function zerarPortal() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('ZERADO_EM')) throw new Error('O portal já foi zerado em ' + props.getProperty('ZERADO_EM') + '. Nada foi apagado agora.');
+  let ss;
+  try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) { ss = null; }
+  if (!ss && props.getProperty('PLANILHA_ID')) ss = SpreadsheetApp.openById(props.getProperty('PLANILHA_ID'));
+  if (!ss) throw new Error('Planilha não encontrada.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    ['Associados', 'Terrenos', 'Lancamentos', 'Campanhas', 'Reservas', 'Avisos', 'Historico', 'Config'].forEach(function (nome) {
+      const sh = ss.getSheetByName(nome);
+      if (!sh) return;
+      const linhas = sh.getMaxRows() - 1, cols = sh.getLastColumn();
+      if (linhas > 0 && cols > 0) sh.getRange(2, 1, linhas, cols).clearContent();
+    });
+    CONFIG_PADRAO.forEach(function (c) {
+      inserir_('Config', { Chave: c[0], Valor: c[0] === 'dataAbertura' ? hoje_() : c[1], Descricao: c[2] });
+    });
+    props.setProperty('ZERADO_EM', agora_());
+    mudouDados_();
+    registrar_('sistema', 'zerar', 'Portal zerado: cadastros, lançamentos e histórico apagados');
+  } finally { lock.releaseLock(); }
+  Logger.log('Portal zerado. Usuários mantidos. Configurações voltaram ao padrão.');
+}
+
 /** Recupera o acesso do primeiro administrador (rode pelo editor). */
 function redefinirSenhaAdmin() {
   const us = tabela_('Usuarios');
@@ -383,9 +415,9 @@ function saldoAtual_(lans, cfg) {
   return Math.round(s * 100) / 100;
 }
 
+/** Meses cobráveis: só contam os meses que já terminaram (o atraso começa na virada do mês). */
 function mesesDevidos_(desde, cfg) {
-  const atual = mesAtual_();
-  const ultimo = diaDoMes_() > Number(cfg.diaVencimento || 10) ? atual : somaMes_(atual, -1);
+  const ultimo = somaMes_(mesAtual_(), -1);
   const meses = [];
   if (!desde) return meses;
   let m = String(desde).slice(0, 7);
@@ -400,25 +432,58 @@ function situacao_(abertos, cfg) {
   return 'em dia';
 }
 
-/** Lista de associados com meses pagos, em aberto e situação. */
-function adimplencia_(cfg, lans) {
-  const assoc = tabela_('Associados').rows.filter(function (a) { return String(a.Ativo) !== 'não'; });
-  const pagosPorChacara = {};
+/** Valor anterior da mensalidade de um associado ("valor@AAAA-MM": meses antes de AAAA-MM usam o valor antigo). */
+function mensalAnterior_(cfg, id) {
+  const v = String(cfg['mensalAnt_' + id] || '').split('@');
+  return v.length === 2 && numero_(v[0]) > 0 && /^\d{4}-\d{2}$/.test(v[1]) ? { valor: numero_(v[0]), desde: v[1] } : null;
+}
+
+/**
+ * Pagamentos lançados ANTES desta data seguem a regra antiga: um pagamento no mês já o dá como pago
+ * (o histórico importado tem valores diferentes da mensalidade de hoje e não pode virar "parcial").
+ * A partir desta data vale a soma: parcial até chegar no valor devido.
+ */
+const PARCIAL_DESDE_ = '2026-11-25';
+
+/** Por chácara e mês: { '47': { '2026-10': { novo: 30, legado: 0 } } }. Pagamentos do mesmo mês se somam. */
+function somasMensalidade_(lans) {
+  const soma = {};
   lans.forEach(function (l) {
     if (l.Categoria !== 'Mensalidade' || !l.MesReferencia) return;
-    const k = String(l.Chacara);
-    (pagosPorChacara[k] = pagosPorChacara[k] || {})[String(l.MesReferencia).slice(0, 7)] = true;
+    const k = String(l.Chacara), m = String(l.MesReferencia).slice(0, 7);
+    const o = ((soma[k] = soma[k] || {})[m] = soma[k][m] || { novo: 0, legado: 0 });
+    const chave = String(l.CriadoEm || '').slice(0, 10) < PARCIAL_DESDE_ ? 'legado' : 'novo';
+    o[chave] = Math.round((o[chave] + numero_(l.Valor)) * 100) / 100;
   });
+  return soma;
+}
+
+/** Quanto conta como pago no mês, para comparar com o valor devido. */
+function pagoEfetivo_(info, devido) {
+  if (!info) return 0;
+  return (info.legado > 0 ? Math.max(info.legado, devido) : 0) + info.novo;
+}
+
+/** Lista de associados com meses em aberto (nunca pagos ou pagos só em parte) e situação. */
+function adimplencia_(cfg, lans) {
+  const assoc = tabela_('Associados').rows.filter(function (a) { return String(a.Ativo) !== 'não'; });
+  const somas = somasMensalidade_(lans);
   return assoc.map(function (a) {
     const ch = String(a.Chacara);
+    const mensalidade = numero_(a.Mensalidade) || numero_(cfg.mensalidadePadrao);
+    const ant = mensalAnterior_(cfg, a.ID);
+    const devidoDe = function (m) { return ant && m < ant.desde ? ant.valor : mensalidade; };
     const devidos = mesesDevidos_(a.CobrarDesde, cfg);
-    const pagos = pagosPorChacara[ch] || {};
-    const abertos = devidos.filter(function (m) { return !pagos[m]; });
+    const info = somas[ch] || {};
+    const abertos = devidos.filter(function (m) { return pagoEfetivo_(info[m], devidoDe(m)) < devidoDe(m) - 0.005; });
+    const devendo = abertos.reduce(function (t, m) { return t + (devidoDe(m) - pagoEfetivo_(info[m], devidoDe(m))); }, 0);
+    const pagoPorMes = {};
+    Object.keys(info).forEach(function (m) { pagoPorMes[m] = Math.round((info[m].novo + info[m].legado) * 100) / 100; });
     return {
       id: a.ID, chacara: ch, nome: String(a.Nome), celular: String(a.Celular || ''),
-      mensalidade: numero_(a.Mensalidade) || numero_(cfg.mensalidadePadrao),
+      mensalidade: mensalidade,
       cobrarDesde: String(a.CobrarDesde || ''), obs: String(a.Obs || ''),
-      abertos: abertos, situacao: situacao_(abertos.length, cfg)
+      abertos: abertos, devendo: Math.round(devendo * 100) / 100, pagoPorMes: pagoPorMes, mensalAnt: ant, situacao: situacao_(abertos.length, cfg)
     };
   }).sort(ordemChacara_);
 }
@@ -639,7 +704,7 @@ function pagadores_(lans, adim) {
 }
 
 function configLista_() {
-  return tabela_('Config').rows.map(function (r) { return { chave: r.Chave, valor: String(r.Valor), descricao: String(r.Descricao || '') }; });
+  return tabela_('Config').rows.filter(function (r) { return String(r.Chave).indexOf('mensalAnt_') !== 0; }).map(function (r) { return { chave: r.Chave, valor: String(r.Valor), descricao: String(r.Descricao || '') }; });
 }
 
 /* ---------- Associados ---------- */
@@ -762,6 +827,14 @@ function salvarAssociado(token, dados) {
     if (id) {
       const r = t.rows.filter(function (x) { return x.ID === id; })[0];
       if (!r) throw new Error('Associado não encontrado.');
+      const antes = numero_(r.Mensalidade);
+      if (antes > 0 && Math.abs(antes - obj.Mensalidade) > 0.005) {
+        // Mudou o valor: os meses anteriores a este continuam sendo julgados pelo valor antigo
+        const chave = 'mensalAnt_' + id, valorAnt = String(antes) + '@' + mesAtual_();
+        const rc = tabela_('Config').rows.filter(function (x) { return x.Chave === chave; })[0];
+        if (rc) atualizar_('Config', rc._linha, { Valor: valorAnt });
+        else inserir_('Config', { Chave: chave, Valor: valorAnt, Descricao: 'Valor anterior da mensalidade (automático)' });
+      }
       atualizar_('Associados', r._linha, obj);
       renomearChacara_(String(r.Chacara), chacara);
     } else {
@@ -787,12 +860,18 @@ function historicoChacara(token, chacara) {
   const a = adimplencia_(cfg, ativos).filter(function (x) { return x.chacara === chacara; })[0] || null;
   const nomesCamp = {};
   tabela_('Campanhas').rows.forEach(function (c) { nomesCamp[c.ID] = c.Nome; });
-  const pagos = {};
-  ativos.forEach(function (l) { if (l.Chacara === chacara && l.Categoria === 'Mensalidade') pagos[String(l.MesReferencia).slice(0, 7)] = l; });
+  const info = somasMensalidade_(ativos.filter(function (l) { return l.Chacara === chacara; }))[chacara] || {};
+  const ultima = {};
+  ativos.forEach(function (l) {
+    if (l.Chacara !== chacara || l.Categoria !== 'Mensalidade') return;
+    const m = String(l.MesReferencia).slice(0, 7);
+    if (!ultima[m] || String(l.Data) > ultima[m].data) ultima[m] = { data: String(l.Data), pagoPor: String(l.PagoPor || '') };
+  });
   const devidos = a ? mesesDevidos_(a.cobrarDesde, cfg) : [];
   const meses = devidos.slice().reverse().map(function (m) {
-    const l = pagos[m];
-    return { mes: m, pago: !!l, data: l ? l.Data : '', valor: l ? l.Valor : (a ? a.mensalidade : 0), pagoPor: l ? String(l.PagoPor || '') : '' };
+    const devido = a ? (a.mensalAnt && m < a.mensalAnt.desde ? a.mensalAnt.valor : a.mensalidade) : 0, o = info[m], u = ultima[m];
+    const efetivo = pagoEfetivo_(o, devido), bruto = o ? Math.round((o.novo + o.legado) * 100) / 100 : 0;
+    return { mes: m, pago: efetivo >= devido - 0.005 && !!o, parcial: !!o && efetivo < devido - 0.005, data: u ? u.data : '', valor: o ? bruto : devido, devido: devido, pagoPor: u ? u.pagoPor : '' };
   });
   const movimentos = todos.filter(function (l) { return l.Chacara === chacara; })
     .sort(function (x, y) { return String(y.Data).localeCompare(String(x.Data)); })
@@ -814,39 +893,50 @@ function lancTela_(l, nomesCamp) {
 }
 
 /**
- * Mensalidade: cria um lançamento por mês pago.
- * dados: { chacara, meses: ['2026-09','2026-10'], valorPorMes, data, pagoPor }
+ * Mensalidade: uma entrada que pode ser destinada a vários meses, com valor próprio em cada um.
+ * dados: { chacara, distribuicao: [{ mes: '2026-09', valor: 60 }, ...], data, pagoPor, arquivo }
+ * (formato antigo ainda aceito: meses + valorPorMes). Pagamentos parciais do mesmo mês se somam.
+ * Internamente fica uma linha por mês, todas com a mesma data e o mesmo comprovante.
  */
 function lancarMensalidade(token, dados) {
   const u = sessao_(token);
   dados = dados || {};
   const chacara = texto_(dados.chacara, 20);
-  const meses = (dados.meses || []).filter(function (m) { return /^\d{4}-\d{2}$/.test(m); });
-  const valor = numero_(dados.valorPorMes);
+  let dist = [];
+  if (dados.distribuicao && dados.distribuicao.length) {
+    dist = dados.distribuicao.map(function (d) { return { mes: String(d.mes || ''), valor: numero_(d.valor) }; });
+  } else {
+    const v = numero_(dados.valorPorMes);
+    dist = (dados.meses || []).map(function (m) { return { mes: String(m), valor: v }; });
+  }
+  dist = dist.filter(function (d) { return d.valor !== 0; }); // mês sem valor fica de fora
   const data = /^\d{4}-\d{2}-\d{2}$/.test(String(dados.data || '')) ? dados.data : hoje_();
   if (!chacara) throw new Error('Escolha a chácara.');
-  if (!meses.length) throw new Error('Marque pelo menos um mês.');
-  if (!(valor > 0)) throw new Error('Informe o valor da mensalidade.');
-  const arq = dados.arquivo ? salvarArquivo_(dados.arquivo, { data: data, tipo: 'Entrada', categoria: 'Mensalidade ch ' + chacara, valor: valor * meses.length }) : '';
+  if (!dist.length) throw new Error('Marque pelo menos um mês.');
+  const vistos = {};
+  dist.forEach(function (d) {
+    if (!/^\d{4}-\d{2}$/.test(d.mes)) throw new Error('Mês inválido.');
+    if (vistos[d.mes]) throw new Error('O mês ' + mesBR_(d.mes) + ' apareceu duas vezes.');
+    vistos[d.mes] = true;
+    if (!(d.valor > 0)) throw new Error('Informe um valor maior que zero para ' + mesBR_(d.mes) + ' ou desmarque o mês.');
+  });
+  const total = Math.round(dist.reduce(function (t, d) { return t + d.valor; }, 0) * 100) / 100;
+  const arq = dados.arquivo ? salvarArquivo_(dados.arquivo, { data: data, tipo: 'Entrada', categoria: 'Mensalidade ch ' + chacara, valor: total }) : '';
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const ja = {};
-    lancamentosAtivos_().forEach(function (l) { if (l.Chacara === chacara && l.Categoria === 'Mensalidade') ja[String(l.MesReferencia).slice(0, 7)] = true; });
-    const repetidos = meses.filter(function (m) { return ja[m]; });
-    if (repetidos.length) throw new Error('Estes meses já estão pagos: ' + repetidos.map(mesBR_).join(', ') + '.');
     const ids = [];
-    meses.sort().forEach(function (m) {
+    dist.sort(function (a, b) { return a.mes < b.mes ? -1 : 1; }).forEach(function (d) {
       const id = proximoId_('L');
       inserir_('Lancamentos', {
         ID: id, Data: data, Tipo: 'Entrada', Categoria: 'Mensalidade', Campanha: '', Chacara: chacara,
-        PagoPor: texto_(dados.pagoPor, 100), MesReferencia: m, Descricao: 'Mensalidade ' + mesBR_(m), Valor: valor,
+        PagoPor: texto_(dados.pagoPor, 100), MesReferencia: d.mes, Descricao: 'Mensalidade ' + mesBR_(d.mes), Valor: d.valor,
         Status: 'Ativo', Motivo: '', CriadoPor: u.Usuario, CriadoEm: agora_(), CanceladoPor: '', CanceladoEm: '', Comprovante: arq
       });
       ids.push(id);
     });
-    registrar_(u.Usuario, 'mensalidade', 'ch ' + chacara + ' ' + meses.join(',') + ' ' + valor);
-    return { ids: ids, total: Math.round(valor * meses.length * 100) / 100 };
+    registrar_(u.Usuario, 'mensalidade', 'ch ' + chacara + ' ' + dist.map(function (d) { return d.mes + '=' + d.valor; }).join(',') + ' total ' + total);
+    return { ids: ids, total: total };
   } finally { lock.releaseLock(); }
 }
 
@@ -899,6 +989,53 @@ function cancelarLancamento(token, id, motivo) {
   return true;
 }
 
+/**
+ * Corrigir lançamento. dados: { categoria, campanha, mes (AAAA-MM), descricao, valor, data (AAAA-MM-DD), chacara, pagoPor, motivo }
+ * O tipo (Entrada/Saída) não muda. Nada é apagado: o antes e depois fica na aba Historico.
+ */
+function editarLancamento(token, id, dados) {
+  const u = sessao_(token);
+  dados = dados || {};
+  const motivo = texto_(dados.motivo, 200);
+  if (!motivo) throw new Error('Escreva o motivo da correção.');
+  const valor = numero_(dados.valor);
+  if (!(valor > 0)) throw new Error('Informe um valor maior que zero.');
+  const data = String(dados.data || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new Error('Informe a data.');
+  const categoria = texto_(dados.categoria, 40);
+  if (!categoria) throw new Error('Escolha o tipo do lançamento.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const l = tabela_('Lancamentos').rows.filter(function (x) { return x.ID === id; })[0];
+    if (!l) throw new Error('Lançamento não encontrado.');
+    if (l.Status === 'Cancelado') throw new Error('Lançamento cancelado não pode ser corrigido.');
+
+    let campanha = '', mes = '', chacara = '', pagoPor = '', descricao;
+    if (l.Tipo === 'Entrada') { chacara = texto_(dados.chacara, 20); pagoPor = texto_(dados.pagoPor, 100); }
+    if (categoria === 'Campanha') {
+      campanha = texto_(dados.campanha, 20);
+      if (!tabela_('Campanhas').rows.some(function (c) { return c.ID === campanha; })) throw new Error('Campanha não encontrada.');
+    }
+    if (categoria === 'Mensalidade') {
+      if (l.Tipo !== 'Entrada') throw new Error('Mensalidade só pode ser uma entrada.');
+      mes = String(dados.mes || '');
+      if (!/^\d{4}-\d{2}$/.test(mes)) throw new Error('Escolha o mês da mensalidade.');
+      if (!chacara) throw new Error('Escolha a chácara da mensalidade.');
+      descricao = 'Mensalidade ' + mesBR_(mes);
+    } else {
+      descricao = texto_(dados.descricao, 200);
+      if (!descricao) throw new Error('Escreva uma descrição.');
+    }
+
+    const antes = l.Categoria + ' ' + String(l.MesReferencia || '').slice(0, 7) + ' ' + l.Data + ' ' + numero_(l.Valor) + ' ch ' + l.Chacara + ' "' + l.Descricao + '"';
+    atualizar_('Lancamentos', l._linha, { Data: data, Categoria: categoria, Campanha: campanha, Chacara: chacara, PagoPor: pagoPor, MesReferencia: mes, Descricao: descricao, Valor: valor });
+    registrar_(u.Usuario, 'corrigiu lançamento', id + ' | ' + motivo + ' | antes: ' + antes + ' | depois: ' + categoria + ' ' + mes + ' ' + data + ' ' + valor + ' ch ' + chacara + ' "' + descricao + '"');
+    return true;
+  } finally { lock.releaseLock(); }
+}
+
 /* ---------- Regularização da contagem ---------- */
 
 /**
@@ -949,7 +1086,7 @@ function lancCompacto_(l, completo) {
   const base = [l.ID, String(l.Data), l.Tipo, l.Categoria, l.Campanha || '', String(l.Chacara || ''), String(l.MesReferencia || '').slice(0, 7),
     completo || descPublica ? String(l.Descricao || '') : '', numero_(l.Valor),
     l.Comprovante && (completo || l.Tipo === 'Saída') ? 1 : 0];
-  if (completo) base.push(l.Status || 'Ativo', String(l.PagoPor || ''), String(l.Motivo || ''), String(l.CriadoPor || ''));
+  if (completo) base.push(l.Status || 'Ativo', String(l.PagoPor || ''), String(l.Motivo || ''), String(l.CriadoPor || ''), String(l.CriadoEm || '').slice(0, 10));
   return base;
 }
 
@@ -975,11 +1112,13 @@ function sincronizarPublico() {
     // Só quantidades (nunca quais chácaras): total, pagaram o mês atual, atrasadas e inadimplentes
     const ativos = lancamentosAtivos_();
     const adim = adimplencia_(cfg, ativos);
+    const somas = somasMensalidade_(ativos), mA = mesAtual_();
     const pagouMes = {};
-    ativos.forEach(function (l) { if (l.Categoria === 'Mensalidade' && String(l.MesReferencia).slice(0, 7) === mesAtual_()) pagouMes[String(l.Chacara)] = true; });
+    adim.forEach(function (x) { if (pagoEfetivo_((somas[x.chacara] || {})[mA], x.mensalidade) >= x.mensalidade - 0.005) pagouMes[x.chacara] = true; }); // mês atual completo
     const contagem = {
       total: adim.length,
       pagaramMes: adim.filter(function (x) { return pagouMes[x.chacara]; }).length,
+      emDiaFalta: adim.filter(function (x) { return x.situacao === 'em dia' && !pagouMes[x.chacara]; }).length,
       atrasados: adim.filter(function (x) { return x.situacao === 'atrasado'; }).length,
       inadimplentes: adim.filter(function (x) { return x.situacao === 'inadimplente'; }).length
     };
@@ -1013,7 +1152,7 @@ function sincronizarDiretoria(token) {
     }),
     associados: (function () { const ter = terrenosPorAssociado_(); return tabela_('Associados').rows.map(function (a) {
       return { id: a.ID, terrenos: ter[a.ID] || [], chacara: String(a.Chacara), nome: String(a.Nome), celular: String(a.Celular || ''), mensalidade: numero_(a.Mensalidade) || numero_(cfg.mensalidadePadrao),
-        desde: String(a.CobrarDesde || '').slice(0, 7), ativo: String(a.Ativo) !== 'não', obs: String(a.Obs || ''), regularizacao: String(a.Regularizacao || '') };
+        desde: String(a.CobrarDesde || '').slice(0, 7), ativo: String(a.Ativo) !== 'não', obs: String(a.Obs || ''), regularizacao: String(a.Regularizacao || ''), mensalAnt: mensalAnterior_(cfg, a.ID) };
     }); })(),
     reservas: tabela_('Reservas').rows.filter(function (r) { return r.Dia >= somaMes_(mesAtual_(), -3) + '-01'; }).map(reservaTela_),
     avisos: tabela_('Avisos').rows.filter(function (a) { return a.Status === 'Pendente'; })
@@ -1296,7 +1435,7 @@ function relatorioAdimplencia(token) {
     regras: { atraso: Number(cfg.mesesAtraso), inadimplente: Number(cfg.mesesInadimplente), vencimento: Number(cfg.diaVencimento) },
     associados: adim.map(function (a) {
       return { chacara: a.chacara, nome: a.nome, celular: a.celular, mensalidade: a.mensalidade, abertos: a.abertos, situacao: a.situacao,
-        devendo: Math.round(a.abertos.length * a.mensalidade * 100) / 100 };
+        devendo: a.devendo };
     })
   };
 }
@@ -1399,7 +1538,7 @@ function apiPublica_() {
     sincronizarPublico: sincronizarPublico, sincronizarDiretoria: sincronizarDiretoria, regularizarAssociado: regularizarAssociado,
     login: login, sair: sair, trocarSenha: trocarSenha, quemSou: quemSou, painel: painel,
     salvarAssociado: salvarAssociado, historicoChacara: historicoChacara,
-    lancarMensalidade: lancarMensalidade, lancar: lancar, listarLancamentos: listarLancamentos, cancelarLancamento: cancelarLancamento,
+    lancarMensalidade: lancarMensalidade, lancar: lancar, listarLancamentos: listarLancamentos, cancelarLancamento: cancelarLancamento, editarLancamento: editarLancamento,
     salvarCampanha: salvarCampanha,
     reservasDiretoria: reservasDiretoria, cancelarReserva: cancelarReserva, marcarTaxaPaga: marcarTaxaPaga, marcarAvisoEnviado: marcarAvisoEnviado,
     relatorioMes: relatorioMes, relatorioCampanha: relatorioCampanha, relatorioAdimplencia: relatorioAdimplencia,
